@@ -1,0 +1,78 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Workspace {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String
+  channelId String
+  name      String
+  createdAt DateTime @default(now())
+
+  tasks Task[]
+  docs  Doc[]
+
+  @@index([tenantId])
+  @@index([channelId])
+  @@index([tenantId, channelId])
+}
+
+model Task {
+  id           String                       @id @default(uuid()) @db.Uuid
+  tenantId     String
+  channelId    String
+  workspaceId  String                       @db.Uuid
+  workspace    Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  status       TaskStatus                   @default(TODO)
+  priority     TaskPriority                 @default(MEDIUM)
+  assigneeId   String?
+  parentTaskId String?                      @db.Uuid
+  parentTask   Task?                        @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subtasks     Task[]                       @relation("TaskSubtasks")
+  embedding    Unsupported("vector(1536)")?
+  createdAt    DateTime                     @default(now())
+
+  @@index([tenantId])
+  @@index([channelId])
+  @@index([tenantId, workspaceId])
+  @@index([parentTaskId])
+}
+
+model Doc {
+  id          String                       @id @default(uuid()) @db.Uuid
+  tenantId    String
+  channelId   String
+  workspaceId String                       @db.Uuid
+  workspace   Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  title       String
+  content     String                       @default("")
+  embedding   Unsupported("vector(1536)")?
+  updatedAt   DateTime                     @updatedAt
+
+  @@index([tenantId])
+  @@index([channelId])
+  @@index([tenantId, workspaceId])
+}

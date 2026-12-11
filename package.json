@@ -1,0 +1,19 @@
+{
+  "name": "teams-ai-os",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/shared",
+    "apps/teams-tab",
+    "apps/bot-server"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:generate": "npm run db:generate --workspace=apps/bot-server",
+    "db:push": "npm run db:push --workspace=apps/bot-server"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}
