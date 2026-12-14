@@ -1,8 +1,17 @@
 export {
   WorkspaceSchema,
   CreateWorkspaceSchema,
+  UpdateWorkspaceSchema,
+  BootstrapWorkspaceSchema,
+  TenantChannelQuerySchema,
+  TenantScopeQuerySchema,
+  UuidParamSchema,
   type Workspace,
   type CreateWorkspaceInput,
+  type UpdateWorkspaceInput,
+  type BootstrapWorkspaceInput,
+  type TenantChannelQuery,
+  type TenantScopeQuery,
 } from './schemas/workspace.js';
 
 export {

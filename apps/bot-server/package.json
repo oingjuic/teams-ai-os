@@ -12,16 +12,24 @@
     "db:push": "dotenv -e ../../.env -- prisma db push"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/client": "6.19.3",
     "@teams-ai-os/shared": "*",
+    "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "lib0": "^0.2.99",
+    "ws": "^8.18.1",
+    "y-protocols": "^1.0.6",
+    "yjs": "^13.6.24",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.0",
     "dotenv-cli": "^8.0.0",
-    "prisma": "^6.19.3",
+    "prisma": "6.19.3",
     "tsx": "^4.19.2"
   }
 }

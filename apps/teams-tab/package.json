@@ -4,10 +4,31 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@teams-ai-os/shared": "*"
+    "@fluentui/react-components": "^9.58.0",
+    "@fluentui/react-icons": "^2.0.280",
+    "@microsoft/teams-js": "^2.33.0",
+    "@teams-ai-os/shared": "*",
+    "@tiptap/extension-collaboration": "^2.11.5",
+    "@tiptap/extension-placeholder": "^2.11.5",
+    "@tiptap/pm": "^2.11.5",
+    "@tiptap/react": "^2.11.5",
+    "@tiptap/starter-kit": "^2.11.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "y-websocket": "^2.0.4",
+    "yjs": "^13.6.24",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0"
   }
 }
