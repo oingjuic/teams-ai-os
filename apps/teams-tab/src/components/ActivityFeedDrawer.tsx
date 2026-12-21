@@ -73,8 +73,16 @@ const useStyles = makeStyles({
   body: {
     display: 'flex',
     flexDirection: 'column',
+    flex: '1 1 auto',
+    minHeight: 0,
+    maxHeight: 'calc(100vh - 96px)',
+    overflowY: 'auto',
     gap: tokens.spacingVerticalM,
     ...shorthands.padding(tokens.spacingVerticalM, tokens.spacingHorizontalM),
+  },
+  statusBadge: {
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
   },
   headerActions: {
     display: 'flex',
@@ -82,6 +90,7 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalXS,
   },
   card: {
+    flexShrink: 0,
     backgroundColor: tokens.colorNeutralBackground1,
     border: `1px solid ${tokens.colorNeutralStroke1}`,
     gap: tokens.spacingVerticalS,
@@ -277,7 +286,11 @@ export function ActivityFeedDrawer({
                     </Caption1>
                   }
                   action={
-                    <Badge appearance="tint" color={statusMeta.color}>
+                    <Badge
+                      appearance="tint"
+                      color={statusMeta.color}
+                      className={styles.statusBadge}
+                    >
                       {statusMeta.label}
                     </Badge>
                   }
