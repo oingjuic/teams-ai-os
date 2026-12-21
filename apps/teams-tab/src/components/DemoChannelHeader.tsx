@@ -20,6 +20,8 @@ import type { TeamsThemeMode } from '../types/workspace';
 
 interface DemoChannelHeaderProps {
   workspaceName: string;
+  agentRunCount: number;
+  pendingRunCount: number;
   onOpenActivityFeed: () => void;
 }
 
@@ -71,6 +73,8 @@ const useStyles = makeStyles({
 
 export function DemoChannelHeader({
   workspaceName,
+  agentRunCount,
+  pendingRunCount,
   onOpenActivityFeed,
 }: DemoChannelHeaderProps) {
   const styles = useStyles();
@@ -81,7 +85,6 @@ export function DemoChannelHeader({
     userDisplayName,
     themeMode,
     setThemeMode,
-    activityItems,
   } = useTeamsContext();
 
   return (
@@ -114,42 +117,50 @@ export function DemoChannelHeader({
         <Caption1>{userDisplayName}</Caption1>
 
         {isDemoMode && (
-          <>
-            <Dropdown
-              aria-label="Select Teams theme"
-              className={styles.themePicker}
-              value={THEME_LABELS[themeMode]}
-              selectedOptions={[themeMode]}
-              onOptionSelect={(_e, data) => {
-                if (
-                  data.optionValue === 'light' ||
-                  data.optionValue === 'dark' ||
-                  data.optionValue === 'contrast'
-                ) {
-                  setThemeMode(data.optionValue);
-                }
-              }}
-            >
-              <Option value="light" text="Teams Light">
-                <Color20Regular /> Teams Light
-              </Option>
-              <Option value="dark" text="Teams Dark">
-                <Color20Regular /> Teams Dark
-              </Option>
-              <Option value="contrast" text="High Contrast">
-                <Color20Regular /> High Contrast
-              </Option>
-            </Dropdown>
-
-            <Button
-              appearance="secondary"
-              icon={<Alert20Regular />}
-              onClick={onOpenActivityFeed}
-            >
-              Adaptive Card Feed ({activityItems.length})
-            </Button>
-          </>
+          <Dropdown
+            aria-label="Select Teams theme"
+            className={styles.themePicker}
+            value={THEME_LABELS[themeMode]}
+            selectedOptions={[themeMode]}
+            onOptionSelect={(_e, data) => {
+              if (
+                data.optionValue === 'light' ||
+                data.optionValue === 'dark' ||
+                data.optionValue === 'contrast'
+              ) {
+                setThemeMode(data.optionValue);
+              }
+            }}
+          >
+            <Option value="light" text="Teams Light">
+              <Color20Regular /> Teams Light
+            </Option>
+            <Option value="dark" text="Teams Dark">
+              <Color20Regular /> Teams Dark
+            </Option>
+            <Option value="contrast" text="High Contrast">
+              <Color20Regular /> High Contrast
+            </Option>
+          </Dropdown>
         )}
+
+        <Button
+          appearance={pendingRunCount > 0 ? 'primary' : 'secondary'}
+          icon={<Alert20Regular />}
+          onClick={onOpenActivityFeed}
+        >
+          Agent Runs ({agentRunCount})
+          {pendingRunCount > 0 && (
+            <Badge
+              appearance="filled"
+              color="warning"
+              shape="circular"
+              style={{ marginLeft: tokens.spacingHorizontalXS }}
+            >
+              {pendingRunCount}
+            </Badge>
+          )}
+        </Button>
       </div>
     </header>
   );

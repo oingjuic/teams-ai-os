@@ -1,13 +1,23 @@
 import { z } from 'zod';
 import {
+  AdaptiveCardActionSchema,
+  AgentRunSchema,
+  BreakdownPrdRequestSchema,
   CreateTaskSchema,
   DocSchema,
+  SimilarTaskMatchSchema,
+  SubtaskProposalSchema,
   TaskSchema,
   UpdateDocSchema,
   UpdateTaskSchema,
   WorkspaceSchema,
+  type AdaptiveCardAction,
+  type AgentRun,
+  type BreakdownPrdRequest,
   type CreateTaskInput,
   type Doc,
+  type SimilarTaskMatch,
+  type SubtaskProposal,
   type Task,
   type UpdateDocInput,
   type UpdateTaskInput,
@@ -23,7 +33,21 @@ const BootstrapResponseSchema = z.object({
   bootstrapped: z.boolean(),
 });
 
+const BreakdownPrdResponseSchema = z.object({
+  agentRun: AgentRunSchema,
+  adaptiveCard: z.unknown(),
+  proposals: z.array(SubtaskProposalSchema),
+  similarTasks: z.array(SimilarTaskMatchSchema),
+});
+
+const ApproveAgentRunResponseSchema = z.object({
+  agentRun: AgentRunSchema,
+  createdTasks: z.array(TaskSchema),
+});
+
 export type BootstrapResponse = z.infer<typeof BootstrapResponseSchema>;
+export type BreakdownPrdResponse = z.infer<typeof BreakdownPrdResponseSchema>;
+export type ApproveAgentRunResponse = z.infer<typeof ApproveAgentRunResponseSchema>;
 
 async function requestJson<T>(
   url: string,
@@ -126,4 +150,66 @@ export async function updateDoc(
   return data.doc;
 }
 
-export type { Workspace, Task, Doc };
+export async function fetchTasks(params: {
+  tenantId: string;
+  channelId: string;
+  workspaceId?: string;
+}): Promise<Task[]> {
+  const search = new URLSearchParams({
+    tenantId: params.tenantId,
+    channelId: params.channelId,
+    ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
+  });
+  const data = await requestJson(
+    `/api/tasks?${search.toString()}`,
+    { method: 'GET' },
+    z.object({ tasks: z.array(TaskSchema) }),
+  );
+  return data.tasks;
+}
+
+export async function listAgentRuns(params: {
+  tenantId: string;
+  channelId: string;
+  workspaceId?: string;
+}): Promise<AgentRun[]> {
+  const search = new URLSearchParams({
+    tenantId: params.tenantId,
+    channelId: params.channelId,
+    ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
+  });
+  const data = await requestJson(
+    `/api/agents/runs?${search.toString()}`,
+    { method: 'GET' },
+    z.object({ runs: z.array(AgentRunSchema) }),
+  );
+  return data.runs;
+}
+
+export async function breakdownPrd(input: BreakdownPrdRequest): Promise<BreakdownPrdResponse> {
+  const validated = BreakdownPrdRequestSchema.parse(input);
+  return requestJson(
+    '/api/agents/breakdown-prd',
+    {
+      method: 'POST',
+      body: JSON.stringify(validated),
+    },
+    BreakdownPrdResponseSchema,
+  );
+}
+
+export async function approveAgentRun(
+  action: AdaptiveCardAction,
+): Promise<ApproveAgentRunResponse> {
+  const validated = AdaptiveCardActionSchema.parse(action);
+  return requestJson(
+    '/api/agents/approve',
+    {
+      method: 'POST',
+      body: JSON.stringify(validated),
+    },
+    ApproveAgentRunResponseSchema,
+  );
+}
+
+export type { Workspace, Task, Doc, AgentRun, SubtaskProposal, SimilarTaskMatch };

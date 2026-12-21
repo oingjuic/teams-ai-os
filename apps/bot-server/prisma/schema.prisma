@@ -23,6 +23,19 @@ enum TaskPriority {
   URGENT
 }
 
+enum AgentRunType {
+  PRD_BREAKDOWN
+  INTAKE_TRIAGE
+  STANDUP_DIGEST
+}
+
+enum AgentRunStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  FAILED
+}
+
 model Workspace {
   id        String   @id @default(uuid()) @db.Uuid
   tenantId  String
@@ -30,8 +43,9 @@ model Workspace {
   name      String
   createdAt DateTime @default(now())
 
-  tasks Task[]
-  docs  Doc[]
+  tasks     Task[]
+  docs      Doc[]
+  agentRuns AgentRun[]
 
   @@index([tenantId])
   @@index([channelId])
@@ -72,7 +86,31 @@ model Doc {
   embedding   Unsupported("vector(1536)")?
   updatedAt   DateTime                     @updatedAt
 
+  agentRuns AgentRun[]
+
   @@index([tenantId])
   @@index([channelId])
   @@index([tenantId, workspaceId])
+}
+
+model AgentRun {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String
+  channelId       String
+  workspaceId     String         @db.Uuid
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  docId           String?        @db.Uuid
+  doc             Doc?           @relation(fields: [docId], references: [id], onDelete: SetNull)
+  type            AgentRunType
+  status          AgentRunStatus @default(PENDING_APPROVAL)
+  proposedPayload Json
+  errorMessage    String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([tenantId])
+  @@index([channelId])
+  @@index([tenantId, channelId])
+  @@index([tenantId, workspaceId])
+  @@index([docId])
 }

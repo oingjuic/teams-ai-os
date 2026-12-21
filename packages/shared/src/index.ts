@@ -42,3 +42,37 @@ export {
   type SubtaskProposal,
   type PrdBreakdownOutput,
 } from './schemas/subtask-proposal.js';
+
+export {
+  AgentRunTypeSchema,
+  AgentRunStatusSchema,
+  AdaptiveCardActionTypeSchema,
+  AdaptiveCardActionSchema,
+  SimilarTaskMatchSchema,
+  PrdBreakdownPayloadSchema,
+  AgentRunSchema,
+  BreakdownPrdRequestSchema,
+  TeamsBotActivitySchema,
+  type AgentRunType,
+  type AgentRunStatus,
+  type AdaptiveCardActionType,
+  type AdaptiveCardAction,
+  type SimilarTaskMatch,
+  type PrdBreakdownPayload,
+  type AgentRun,
+  type BreakdownPrdRequest,
+  type TeamsBotActivity,
+} from './schemas/agent-run.js';
+
+export {
+  buildSubtaskProposalCard,
+  type AdaptiveCard,
+  type AdaptiveCardContainer,
+  type AdaptiveCardElement,
+  type AdaptiveCardFact,
+  type AdaptiveCardFactSet,
+  type AdaptiveCardSubmitAction,
+  type AdaptiveCardTextBlock,
+  type AdaptiveCardTextColor,
+  type SubtaskProposalCardScope,
+} from './adaptive-cards.js';

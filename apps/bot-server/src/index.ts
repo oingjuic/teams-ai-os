@@ -2,7 +2,9 @@ import http from 'node:http';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { prisma } from './db.js';
+import { agentsRouter } from './routes/agents.js';
 import { docsRouter } from './routes/docs.js';
+import { messagesRouter } from './routes/messages.js';
 import { tasksRouter } from './routes/tasks.js';
 import { workspacesRouter } from './routes/workspaces.js';
 import { attachYjsWebSocketServer } from './ws/yjs-server.js';
@@ -37,6 +39,8 @@ app.get('/health', async (_req, res) => {
 app.use('/api/workspaces', workspacesRouter);
 app.use('/api/tasks', tasksRouter);
 app.use('/api/docs', docsRouter);
+app.use('/api/agents', agentsRouter);
+app.use('/api/messages', messagesRouter);
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error('Unhandled server error:', err);

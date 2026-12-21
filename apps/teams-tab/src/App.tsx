@@ -11,16 +11,28 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { Dismiss20Regular } from '@fluentui/react-icons';
-import type { CreateTaskInput, Doc, Task, TaskStatus, Workspace } from '@teams-ai-os/shared';
+import type {
+  AdaptiveCardAction,
+  AgentRun,
+  CreateTaskInput,
+  Doc,
+  Task,
+  TaskStatus,
+  Workspace,
+} from '@teams-ai-os/shared';
 import { ActivityFeedDrawer } from './components/ActivityFeedDrawer';
 import { DemoChannelHeader } from './components/DemoChannelHeader';
 import { KanbanBoardPane } from './components/KanbanBoardPane';
 import { PrdEditorPane } from './components/PrdEditorPane';
 import { TeamsContextProvider, useTeamsContext } from './context/TeamsContextProvider';
 import {
+  approveAgentRun,
   bootstrapWorkspace,
+  breakdownPrd,
   createTask,
   deleteTask,
+  fetchTasks,
+  listAgentRuns,
   updateDoc,
   updateTask,
 } from './lib/api';
@@ -60,14 +72,39 @@ const useStyles = makeStyles({
 
 function WorkspaceShell() {
   const styles = useStyles();
-  const { isReady, tenantId, channelId, userDisplayName, pushActivityItem } = useTeamsContext();
+  const { isReady, tenantId, channelId } = useTeamsContext();
 
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [activeDoc, setActiveDoc] = useState<Doc | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [agentRuns, setAgentRuns] = useState<AgentRun[]>([]);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const [runsError, setRunsError] = useState<string | null>(null);
+  const [isBreakingDown, setIsBreakingDown] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+
+  const loadAgentRuns = useCallback(
+    async (workspaceId?: string) => {
+      if (!isReady) return;
+      setRunsLoading(true);
+      setRunsError(null);
+      try {
+        const runs = await listAgentRuns({
+          tenantId,
+          channelId,
+          workspaceId,
+        });
+        setAgentRuns(runs);
+      } catch (err) {
+        setRunsError(err instanceof Error ? err.message : 'Failed to load Agent Runs');
+      } finally {
+        setRunsLoading(false);
+      }
+    },
+    [channelId, isReady, tenantId],
+  );
 
   const loadWorkspace = useCallback(async () => {
     if (!isReady) return;
@@ -82,6 +119,7 @@ function WorkspaceShell() {
       setWorkspace(data.workspace);
       setActiveDoc(data.docs[0] ?? null);
       setTasks(data.tasks);
+      void loadAgentRuns(data.workspace.id);
     } catch (err) {
       setError(
         err instanceof Error
@@ -91,7 +129,7 @@ function WorkspaceShell() {
     } finally {
       setLoading(false);
     }
-  }, [channelId, isReady, tenantId]);
+  }, [channelId, isReady, loadAgentRuns, tenantId]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -103,30 +141,69 @@ function WorkspaceShell() {
         const updated = await updateDoc(docId, tenantId, patch);
         setActiveDoc(updated);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to save document');
+        const message = err instanceof Error ? err.message : 'Failed to save document';
+        setError(message);
+        throw err instanceof Error ? err : new Error(message);
       }
     },
     [tenantId],
   );
 
-  const handleCreateTask = useCallback(
-    async (input: CreateTaskInput) => {
-      const created = await createTask(input);
-      setTasks((prev) => [...prev, created]);
-      pushActivityItem({
-        actor: userDisplayName,
-        cardTitle: 'New Task Created',
-        cardSubtitle: created.title,
-        badgeText: created.priority,
-        badgeColor: created.priority === 'URGENT' ? 'danger' : 'brand',
-        facts: [
-          { label: 'Status', value: created.status },
-          { label: 'Priority', value: created.priority },
-        ],
-      });
+  const handleBreakDownPrd = useCallback(
+    async (docId: string) => {
+      if (!workspace) {
+        throw new Error('Workspace is not ready yet.');
+      }
+      setIsBreakingDown(true);
+      try {
+        const result = await breakdownPrd({
+          tenantId,
+          channelId,
+          workspaceId: workspace.id,
+          docId,
+        });
+        setAgentRuns((prev) => [
+          result.agentRun,
+          ...prev.filter((run) => run.id !== result.agentRun.id),
+        ]);
+        setActivityDrawerOpen(true);
+        return {
+          proposalCount: result.proposals.length,
+          similarCount: result.similarTasks.length,
+        };
+      } catch (err) {
+        void loadAgentRuns(workspace.id);
+        throw err;
+      } finally {
+        setIsBreakingDown(false);
+      }
     },
-    [pushActivityItem, userDisplayName],
+    [channelId, loadAgentRuns, tenantId, workspace],
   );
+
+  const handleAgentAction = useCallback(
+    async (action: AdaptiveCardAction) => {
+      const result = await approveAgentRun(action);
+      setAgentRuns((prev) =>
+        prev.map((run) => (run.id === result.agentRun.id ? result.agentRun : run)),
+      );
+
+      if (action.action === 'APPROVE_ALL') {
+        const refreshedTasks = await fetchTasks({
+          tenantId,
+          channelId,
+          workspaceId: workspace?.id,
+        });
+        setTasks(refreshedTasks);
+      }
+    },
+    [channelId, tenantId, workspace?.id],
+  );
+
+  const handleCreateTask = useCallback(async (input: CreateTaskInput) => {
+    const created = await createTask(input);
+    setTasks((prev) => [...prev, created]);
+  }, []);
 
   const handleMoveTask = useCallback(
     async (taskId: string, nextStatus: TaskStatus) => {
@@ -141,28 +218,12 @@ function WorkspaceShell() {
       try {
         const updated = await updateTask(taskId, tenantId, { status: nextStatus });
         setTasks((curr) => curr.map((task) => (task.id === taskId ? updated : task)));
-        pushActivityItem({
-          actor: userDisplayName,
-          cardTitle: 'Task Status Updated',
-          cardSubtitle: updated.title,
-          badgeText: nextStatus,
-          badgeColor:
-            nextStatus === 'DONE'
-              ? 'success'
-              : nextStatus === 'BLOCKED'
-                ? 'warning'
-                : 'informative',
-          facts: [
-            { label: 'From', value: target.status },
-            { label: 'To', value: nextStatus },
-          ],
-        });
       } catch (err) {
         setTasks(previous);
         setError(err instanceof Error ? err.message : 'Failed to update task status');
       }
     },
-    [pushActivityItem, tasks, tenantId, userDisplayName],
+    [tasks, tenantId],
   );
 
   const handleDeleteTask = useCallback(
@@ -180,6 +241,8 @@ function WorkspaceShell() {
     [tasks, tenantId],
   );
 
+  const pendingRunCount = agentRuns.filter((run) => run.status === 'PENDING_APPROVAL').length;
+
   if (!isReady || loading) {
     return (
       <div className={styles.centerState}>
@@ -192,7 +255,12 @@ function WorkspaceShell() {
     <div className={styles.shell}>
       <DemoChannelHeader
         workspaceName={workspace?.name ?? 'Channel Workspace'}
-        onOpenActivityFeed={() => setActivityDrawerOpen(true)}
+        agentRunCount={agentRuns.length}
+        pendingRunCount={pendingRunCount}
+        onOpenActivityFeed={() => {
+          setActivityDrawerOpen(true);
+          void loadAgentRuns(workspace?.id);
+        }}
       />
 
       {error && (
@@ -222,7 +290,12 @@ function WorkspaceShell() {
 
       {workspace && activeDoc ? (
         <main className={styles.splitContainer}>
-          <PrdEditorPane doc={activeDoc} onSaveDoc={handleSaveDoc} />
+          <PrdEditorPane
+            doc={activeDoc}
+            isBreakingDown={isBreakingDown}
+            onSaveDoc={handleSaveDoc}
+            onBreakDownPrd={handleBreakDownPrd}
+          />
           <KanbanBoardPane
             tenantId={tenantId}
             channelId={channelId}
@@ -243,7 +316,12 @@ function WorkspaceShell() {
 
       <ActivityFeedDrawer
         open={activityDrawerOpen}
+        runs={agentRuns}
+        loading={runsLoading}
+        error={runsError}
         onOpenChange={setActivityDrawerOpen}
+        onRefresh={() => loadAgentRuns(workspace?.id)}
+        onAction={handleAgentAction}
       />
     </div>
   );

@@ -43,7 +43,9 @@ import { useTeamsContext } from '../context/TeamsContextProvider';
 
 interface PrdEditorPaneProps {
   doc: Doc;
+  isBreakingDown: boolean;
   onSaveDoc: (docId: string, patch: { title?: string; content?: string }) => Promise<void>;
+  onBreakDownPrd: (docId: string) => Promise<{ proposalCount: number; similarCount: number }>;
 }
 
 interface YjsSession {
@@ -188,14 +190,23 @@ function getWebSocketBaseUrl(): string {
   return `${protocol}//${window.location.host}/yjs`;
 }
 
-export function PrdEditorPane({ doc, onSaveDoc }: PrdEditorPaneProps) {
+export function PrdEditorPane({
+  doc,
+  isBreakingDown,
+  onSaveDoc,
+  onBreakDownPrd,
+}: PrdEditorPaneProps) {
   const styles = useStyles();
-  const { tenantId, userDisplayName, pushActivityItem } = useTeamsContext();
+  const { tenantId, userDisplayName } = useTeamsContext();
   const [session, setSession] = useState<YjsSession | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting');
   const [peerCount, setPeerCount] = useState(1);
   const [titleDraft, setTitleDraft] = useState(doc.title);
-  const [breakdownNotice, setBreakdownNotice] = useState<string | null>(null);
+  const [breakdownBanner, setBreakdownBanner] = useState<{
+    intent: 'success' | 'error';
+    title: string;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     setTitleDraft(doc.title);
@@ -275,12 +286,12 @@ export function PrdEditorPane({ doc, onSaveDoc }: PrdEditorPaneProps) {
         </div>
       </div>
 
-      {breakdownNotice && (
+      {breakdownBanner && (
         <div className={styles.bannerWrap}>
-          <MessageBar intent="info">
+          <MessageBar intent={breakdownBanner.intent}>
             <MessageBarBody>
-              <MessageBarTitle>AI PRD Breakdown (Phase 3)</MessageBarTitle>
-              {breakdownNotice}
+              <MessageBarTitle>{breakdownBanner.title}</MessageBarTitle>
+              {breakdownBanner.message}
             </MessageBarBody>
           </MessageBar>
         </div>
@@ -292,22 +303,33 @@ export function PrdEditorPane({ doc, onSaveDoc }: PrdEditorPaneProps) {
           doc={doc}
           ydoc={session.ydoc}
           provider={session.provider}
+          isBreakingDown={isBreakingDown}
           onSaveContent={(content) => onSaveDoc(doc.id, { content })}
-          onBreakDownPrd={(charCount) => {
-            setBreakdownNotice(
-              `Captured ${charCount} characters from "${titleDraft.trim() || doc.title}". AI subtask generation & Adaptive Card approval will execute here once Phase 3 LLM endpoints are wired.`,
-            );
-            pushActivityItem({
-              actor: userDisplayName,
-              cardTitle: 'PRD Breakdown Requested',
-              cardSubtitle: `Queued "${titleDraft.trim() || doc.title}" for AI task decomposition.`,
-              badgeText: 'Phase 3 Hook',
-              badgeColor: 'informative',
-              facts: [
-                { label: 'Document', value: titleDraft.trim() || doc.title },
-                { label: 'Content Size', value: `${charCount} chars` },
-              ],
-            });
+          onBreakDownPrd={async (latestHtml) => {
+            setBreakdownBanner(null);
+            try {
+              const trimmedTitle = titleDraft.trim() || doc.title;
+              await onSaveDoc(doc.id, { title: trimmedTitle, content: latestHtml });
+              const result = await onBreakDownPrd(doc.id);
+              const dupNote =
+                result.similarCount > 0
+                  ? ` ${result.similarCount} similar existing task(s) flagged via pgvector.`
+                  : '';
+              setBreakdownBanner({
+                intent: 'success',
+                title: 'AI Breakdown Ready for Approval',
+                message: `Proposed ${result.proposalCount} subtask(s) from "${trimmedTitle}".${dupNote} Review and approve in the Agent Runs drawer.`,
+              });
+            } catch (err) {
+              setBreakdownBanner({
+                intent: 'error',
+                title: 'AI PRD Breakdown Failed',
+                message:
+                  err instanceof Error
+                    ? err.message
+                    : 'Unable to run AI PRD breakdown. Check bot-server logs and OPENAI_API_KEY.',
+              });
+            }
           }}
         />
       ) : (
@@ -323,14 +345,16 @@ interface CollaborativeEditorSurfaceProps {
   doc: Doc;
   ydoc: Y.Doc;
   provider: WebsocketProvider;
+  isBreakingDown: boolean;
   onSaveContent: (content: string) => Promise<void>;
-  onBreakDownPrd: (charCount: number) => void;
+  onBreakDownPrd: (latestHtml: string) => Promise<void>;
 }
 
 function CollaborativeEditorSurface({
   doc,
   ydoc,
   provider,
+  isBreakingDown,
   onSaveContent,
   onBreakDownPrd,
 }: CollaborativeEditorSurfaceProps) {
@@ -490,10 +514,20 @@ function CollaborativeEditorSurface({
 
         <Button
           appearance="primary"
-          icon={<Sparkle20Filled />}
-          onClick={() => onBreakDownPrd(editor?.getText().trim().length ?? 0)}
+          disabled={isBreakingDown || !editor}
+          icon={isBreakingDown ? <Spinner size="tiny" /> : <Sparkle20Filled />}
+          onClick={() => {
+            if (!editor) return;
+            if (saveTimerRef.current !== null) {
+              window.clearTimeout(saveTimerRef.current);
+              saveTimerRef.current = null;
+            }
+            void onBreakDownPrd(editor.getHTML());
+          }}
         >
-          <Body1Strong>✨ Break Down PRD into Tasks</Body1Strong>
+          <Body1Strong>
+            {isBreakingDown ? 'Breaking down PRD...' : '✨ Break Down PRD into Tasks'}
+          </Body1Strong>
         </Button>
       </div>
     </>
