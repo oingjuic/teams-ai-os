@@ -1,5 +1,10 @@
 import type { SimilarTaskMatch } from './schemas/agent-run.js';
 import type { SubtaskProposal } from './schemas/subtask-proposal.js';
+import type {
+  IntakeClassificationKind,
+  IntakeTriageProposal,
+  StandupBlockedTask,
+} from './schemas/webhooks.js';
 
 export type AdaptiveCardTextColor =
   | 'default'
@@ -246,5 +251,202 @@ export function buildSubtaskProposalCard(
         },
       },
     ],
+  };
+}
+
+/**
+ * Builds a valid Microsoft Teams Adaptive Card v1.5 payload for an AI-detected
+ * Blocker or Action Item from a channel message, ready for approval or rejection.
+ */
+export function buildIntakeTriageCard(
+  agentRunId: string,
+  senderName: string,
+  sourceText: string,
+  classification: IntakeClassificationKind,
+  proposal: IntakeTriageProposal,
+  scope?: SubtaskProposalCardScope,
+): AdaptiveCard {
+  const isBlocker = classification === 'BLOCKER';
+  const baseData = scope
+    ? { agentRunId, tenantId: scope.tenantId, channelId: scope.channelId }
+    : { agentRunId };
+
+  return {
+    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+    type: 'AdaptiveCard',
+    version: '1.5',
+    msteams: {
+      width: 'Full',
+    },
+    body: [
+      {
+        type: 'TextBlock',
+        text: isBlocker
+          ? 'Intake Triage — Blocker Detected'
+          : 'Intake Triage — Action Item Detected',
+        size: 'large',
+        weight: 'bolder',
+        color: isBlocker ? 'attention' : 'accent',
+        wrap: true,
+      },
+      {
+        type: 'TextBlock',
+        text: `From **${senderName}**: "${sourceText}"`,
+        wrap: true,
+        isSubtle: true,
+        spacing: 'small',
+      },
+      {
+        type: 'Container',
+        style: isBlocker ? 'attention' : 'emphasis',
+        spacing: 'medium',
+        items: [
+          {
+            type: 'TextBlock',
+            text: proposal.title,
+            weight: 'bolder',
+            wrap: true,
+          },
+          {
+            type: 'TextBlock',
+            text: proposal.description,
+            wrap: true,
+            spacing: 'small',
+          },
+          {
+            type: 'FactSet',
+            spacing: 'small',
+            facts: [
+              { title: 'Classification', value: classification },
+              { title: 'Suggested Status', value: proposal.suggestedStatus },
+              { title: 'Priority', value: proposal.priority },
+              { title: 'Agent Run ID', value: agentRunId },
+            ],
+          },
+          {
+            type: 'TextBlock',
+            text: `Rationale: ${proposal.rationale}`,
+            size: 'small',
+            isSubtle: true,
+            wrap: true,
+            spacing: 'small',
+          },
+        ],
+      },
+    ],
+    actions: [
+      {
+        type: 'Action.Submit',
+        title: isBlocker ? 'Create Blocked Task' : 'Approve Task',
+        style: 'positive',
+        data: {
+          ...baseData,
+          action: 'APPROVE_ALL',
+        },
+      },
+      {
+        type: 'Action.Submit',
+        title: 'Reject',
+        style: 'destructive',
+        data: {
+          ...baseData,
+          action: 'REJECT',
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * Builds a valid Microsoft Teams Adaptive Card v1.5 payload summarizing a
+ * workspace's daily standup metrics and active blockers.
+ */
+export function buildStandupDigestCard(
+  workspaceName: string,
+  dateLabel: string,
+  completedCount: number,
+  inProgressCount: number,
+  blockedTasks: readonly StandupBlockedTask[],
+  summary: string,
+): AdaptiveCard {
+  const body: AdaptiveCardElement[] = [
+    {
+      type: 'TextBlock',
+      text: `Daily Standup Digest — ${workspaceName}`,
+      size: 'large',
+      weight: 'bolder',
+      wrap: true,
+    },
+    {
+      type: 'TextBlock',
+      text: dateLabel,
+      isSubtle: true,
+      spacing: 'none',
+      wrap: true,
+    },
+    {
+      type: 'FactSet',
+      spacing: 'medium',
+      facts: [
+        { title: 'Completed', value: String(completedCount) },
+        { title: 'In Progress', value: String(inProgressCount) },
+        { title: 'Blocked', value: String(blockedTasks.length) },
+      ],
+    },
+    {
+      type: 'Container',
+      style: 'emphasis',
+      spacing: 'medium',
+      items: [
+        {
+          type: 'TextBlock',
+          text: 'Summary',
+          weight: 'bolder',
+          wrap: true,
+        },
+        {
+          type: 'TextBlock',
+          text: summary,
+          wrap: true,
+          spacing: 'small',
+        },
+      ],
+    },
+  ];
+
+  if (blockedTasks.length > 0) {
+    body.push({
+      type: 'Container',
+      style: 'warning',
+      spacing: 'medium',
+      items: [
+        {
+          type: 'TextBlock',
+          text: 'Blocked Tasks Requiring Attention',
+          weight: 'bolder',
+          color: 'warning',
+          wrap: true,
+        },
+        {
+          type: 'FactSet',
+          spacing: 'small',
+          facts: blockedTasks.map((task) => ({
+            title: task.priority,
+            value: task.title,
+          })),
+        },
+      ],
+    });
+  }
+
+  return {
+    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+    type: 'AdaptiveCard',
+    version: '1.5',
+    msteams: {
+      width: 'Full',
+    },
+    body,
+    actions: [],
   };
 }

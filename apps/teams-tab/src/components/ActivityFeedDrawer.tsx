@@ -17,6 +17,7 @@ import {
   MessageBarTitle,
   OverlayDrawer,
   Spinner,
+  Textarea,
   makeStyles,
   shorthands,
   tokens,
@@ -24,13 +25,18 @@ import {
 import {
   ArrowSync20Regular,
   Bot24Regular,
+  CalendarClock20Regular,
+  ChatAdd20Regular,
   CheckmarkCircle20Regular,
   Dismiss24Regular,
   DismissCircle20Regular,
+  Send20Regular,
   Warning20Regular,
 } from '@fluentui/react-icons';
 import {
+  IntakeTriageRunPayloadSchema,
   PrdBreakdownPayloadSchema,
+  StandupDigestRunPayloadSchema,
   type AdaptiveCardAction,
   type AdaptiveCardActionType,
   type AgentRun,
@@ -47,7 +53,11 @@ interface ActivityFeedDrawerProps {
   onOpenChange: (open: boolean) => void;
   onRefresh: () => Promise<void>;
   onAction: (action: AdaptiveCardAction) => Promise<void>;
+  onSimulateIntake: (messageText: string) => Promise<{ queued: boolean; duplicate: boolean }>;
+  onTriggerStandup: () => Promise<{ queued: boolean }>;
 }
+
+const DEFAULT_SAMPLE_MESSAGE = 'API gateway is returning 502s, blocking checkout testing';
 
 const STATUS_BADGE: Record<
   AgentRunStatus,
@@ -88,6 +98,33 @@ const useStyles = makeStyles({
     display: 'flex',
     alignItems: 'center',
     gap: tokens.spacingHorizontalXS,
+  },
+  controlsPanel: {
+    flexShrink: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalS,
+    ...shorthands.padding(tokens.spacingVerticalS, tokens.spacingHorizontalS),
+    backgroundColor: tokens.colorNeutralBackground2,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    borderRadius: tokens.borderRadiusMedium,
+  },
+  controlsButtons: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalS,
+    flexWrap: 'wrap',
+  },
+  simulateBox: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalXS,
+  },
+  simulateActions: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: tokens.spacingHorizontalS,
   },
   card: {
     flexShrink: 0,
@@ -142,6 +179,12 @@ const useStyles = makeStyles({
     justifyContent: 'space-between',
     gap: tokens.spacingHorizontalS,
   },
+  sourceQuote: {
+    ...shorthands.padding(tokens.spacingVerticalXS, tokens.spacingHorizontalS),
+    backgroundColor: tokens.colorNeutralBackground2,
+    borderLeft: `3px solid ${tokens.colorBrandStroke1}`,
+    borderRadius: tokens.borderRadiusSmall,
+  },
   subtleText: {
     color: tokens.colorNeutralForeground2,
   },
@@ -171,11 +214,21 @@ export function ActivityFeedDrawer({
   onOpenChange,
   onRefresh,
   onAction,
+  onSimulateIntake,
+  onTriggerStandup,
 }: ActivityFeedDrawerProps) {
   const styles = useStyles();
   const { channelName } = useTeamsContext();
   const [busyRunId, setBusyRunId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [simulateOpen, setSimulateOpen] = useState(false);
+  const [simulateText, setSimulateText] = useState(DEFAULT_SAMPLE_MESSAGE);
+  const [simulating, setSimulating] = useState(false);
+  const [triggeringStandup, setTriggeringStandup] = useState(false);
+  const [controlNotice, setControlNotice] = useState<{
+    intent: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
 
   const handleAction = async (run: AgentRun, action: AdaptiveCardActionType) => {
     setBusyRunId(run.id);
@@ -199,6 +252,54 @@ export function ActivityFeedDrawer({
       }));
     } finally {
       setBusyRunId(null);
+    }
+  };
+
+  const handleSendSimulatedMessage = async () => {
+    const trimmed = simulateText.trim();
+    if (!trimmed) return;
+    setSimulating(true);
+    setControlNotice(null);
+    try {
+      const result = await onSimulateIntake(trimmed);
+      if (result.duplicate) {
+        setControlNotice({
+          intent: 'info',
+          message: 'Duplicate message ignored by Redis idempotency check.',
+        });
+      } else {
+        setControlNotice({
+          intent: 'success',
+          message: 'Queued in BullMQ (intake-triage). Refreshing shortly with the Adaptive Card...',
+        });
+        setSimulateOpen(false);
+      }
+    } catch (err) {
+      setControlNotice({
+        intent: 'error',
+        message: err instanceof Error ? err.message : 'Failed to queue simulated message',
+      });
+    } finally {
+      setSimulating(false);
+    }
+  };
+
+  const handleRunStandup = async () => {
+    setTriggeringStandup(true);
+    setControlNotice(null);
+    try {
+      await onTriggerStandup();
+      setControlNotice({
+        intent: 'success',
+        message: 'Standup digest queued in BullMQ. Refreshing shortly...',
+      });
+    } catch (err) {
+      setControlNotice({
+        intent: 'error',
+        message: err instanceof Error ? err.message : 'Failed to trigger standup digest',
+      });
+    } finally {
+      setTriggeringStandup(false);
     }
   };
 
@@ -235,6 +336,66 @@ export function ActivityFeedDrawer({
       </DrawerHeader>
 
       <DrawerBody className={styles.body}>
+        <div className={styles.controlsPanel}>
+          <div className={styles.controlsButtons}>
+            <Button
+              size="small"
+              appearance={simulateOpen ? 'primary' : 'secondary'}
+              icon={<ChatAdd20Regular />}
+              onClick={() => setSimulateOpen((prev) => !prev)}
+            >
+              Simulate Channel Message
+            </Button>
+            <Button
+              size="small"
+              appearance="secondary"
+              disabled={triggeringStandup}
+              icon={
+                triggeringStandup ? <Spinner size="tiny" /> : <CalendarClock20Regular />
+              }
+              onClick={() => void handleRunStandup()}
+            >
+              Run Daily Standup
+            </Button>
+          </div>
+
+          {simulateOpen && (
+            <div className={styles.simulateBox}>
+              <Textarea
+                aria-label="Simulated Teams channel message"
+                placeholder={DEFAULT_SAMPLE_MESSAGE}
+                value={simulateText}
+                onChange={(_e, data) => setSimulateText(data.value)}
+                rows={3}
+              />
+              <div className={styles.simulateActions}>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  onClick={() => setSimulateOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="small"
+                  appearance="primary"
+                  disabled={simulating || !simulateText.trim()}
+                  icon={simulating ? <Spinner size="tiny" /> : <Send20Regular />}
+                  onClick={() => void handleSendSimulatedMessage()}
+                >
+                  Enqueue Intake
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {controlNotice && (
+            <MessageBar intent={controlNotice.intent}>
+              <MessageBarBody>{controlNotice.message}</MessageBarBody>
+            </MessageBar>
+          )}
+        </div>
+
         {error && (
           <MessageBar intent="error">
             <MessageBarBody>
@@ -253,19 +414,13 @@ export function ActivityFeedDrawer({
             <Bot24Regular />
             <Body1Strong>No AI Agent Runs yet</Body1Strong>
             <Caption1>
-              Click &ldquo;Break Down PRD into Tasks&rdquo; in the editor to generate an Adaptive
-              Card proposal here.
+              Break down a PRD, simulate a channel message, or run a Daily Standup to generate
+              Adaptive Cards here.
             </Caption1>
           </div>
         ) : (
           runs.map((run) => {
             const statusMeta = STATUS_BADGE[run.status];
-            const parsedPayload = PrdBreakdownPayloadSchema.safeParse(run.proposedPayload);
-            const proposals = parsedPayload.success ? parsedPayload.data.proposals : [];
-            const similarTasks = parsedPayload.success ? parsedPayload.data.similarTasks : [];
-            const docTitle = parsedPayload.success ? parsedPayload.data.docTitle : 'Channel PRD';
-            const totalHours =
-              Math.round(proposals.reduce((sum, p) => sum + p.estimatedHours, 0) * 10) / 10;
             const isBusy = busyRunId === run.id;
             const runError = actionErrors[run.id];
             const createdLabel = new Date(run.createdAt).toLocaleString([], {
@@ -274,6 +429,166 @@ export function ActivityFeedDrawer({
               hour: '2-digit',
               minute: '2-digit',
             });
+
+            if (run.type === 'STANDUP_DIGEST') {
+              const parsedStandup = StandupDigestRunPayloadSchema.safeParse(run.proposedPayload);
+              const standup = parsedStandup.success ? parsedStandup.data : null;
+
+              return (
+                <Card key={run.id} className={styles.card}>
+                  <CardHeader
+                    image={<CalendarClock20Regular />}
+                    header={<Body1Strong>{standup?.workspaceName ?? 'Daily Standup'} — Digest</Body1Strong>}
+                    description={
+                      <Caption1>
+                        STANDUP_DIGEST · {standup?.dateLabel ?? createdLabel}
+                      </Caption1>
+                    }
+                    action={
+                      <Badge
+                        appearance="tint"
+                        color={statusMeta.color}
+                        className={styles.statusBadge}
+                      >
+                        {statusMeta.label}
+                      </Badge>
+                    }
+                  />
+
+                  {standup && (
+                    <>
+                      <div className={styles.factGrid}>
+                        <Caption1 className={styles.factLabel}>Completed (24h)</Caption1>
+                        <Caption1>{standup.completedCount}</Caption1>
+                        <Caption1 className={styles.factLabel}>In Progress</Caption1>
+                        <Caption1>{standup.inProgressCount}</Caption1>
+                        <Caption1 className={styles.factLabel}>Blocked</Caption1>
+                        <Caption1>{standup.blockedTasks.length}</Caption1>
+                      </div>
+                      <Body1>{standup.summary}</Body1>
+
+                      {standup.blockedTasks.length > 0 && (
+                        <div className={styles.warningBox}>
+                          <div className={styles.warningHeader}>
+                            <Warning20Regular />
+                            <Body1Strong>Blocked Tasks</Body1Strong>
+                          </div>
+                          {standup.blockedTasks.map((task) => (
+                            <Caption1 key={task.id}>
+                              {task.title} ({task.priority})
+                            </Caption1>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </Card>
+              );
+            }
+
+            if (run.type === 'INTAKE_TRIAGE') {
+              const parsedIntake = IntakeTriageRunPayloadSchema.safeParse(run.proposedPayload);
+              const intake = parsedIntake.success ? parsedIntake.data : null;
+
+              return (
+                <Card key={run.id} className={styles.card}>
+                  <CardHeader
+                    image={<ChatAdd20Regular />}
+                    header={
+                      <Body1Strong>
+                        {intake?.classification === 'BLOCKER'
+                          ? 'Blocker Detected'
+                          : 'Action Item Detected'}
+                      </Body1Strong>
+                    }
+                    description={
+                      <Caption1>
+                        INTAKE_TRIAGE · {createdLabel}
+                      </Caption1>
+                    }
+                    action={
+                      <Badge
+                        appearance="tint"
+                        color={statusMeta.color}
+                        className={styles.statusBadge}
+                      >
+                        {statusMeta.label}
+                      </Badge>
+                    }
+                  />
+
+                  {intake && (
+                    <>
+                      <div className={styles.sourceQuote}>
+                        <Caption1 className={styles.subtleText}>
+                          {intake.senderName}: &ldquo;{intake.sourceText}&rdquo;
+                        </Caption1>
+                      </div>
+
+                      <div className={styles.proposalItem}>
+                        <div className={styles.proposalHeader}>
+                          <Body1Strong>{intake.proposal.title}</Body1Strong>
+                          <Badge
+                            appearance="tint"
+                            color={PRIORITY_COLOR[intake.proposal.priority]}
+                            className={styles.statusBadge}
+                          >
+                            {intake.proposal.priority}
+                          </Badge>
+                        </div>
+                        <Body1>{intake.proposal.description}</Body1>
+                        <Caption1 className={styles.subtleText}>
+                          Suggested Status: {intake.proposal.suggestedStatus} ·{' '}
+                          {intake.proposal.rationale}
+                        </Caption1>
+                      </div>
+                    </>
+                  )}
+
+                  {run.status === 'FAILED' && run.errorMessage && (
+                    <MessageBar intent="error">
+                      <MessageBarBody>{run.errorMessage}</MessageBarBody>
+                    </MessageBar>
+                  )}
+
+                  {runError && (
+                    <MessageBar intent="error">
+                      <MessageBarBody>{runError}</MessageBarBody>
+                    </MessageBar>
+                  )}
+
+                  {run.status === 'PENDING_APPROVAL' && (
+                    <CardFooter className={styles.actionsRow}>
+                      <Button
+                        appearance="primary"
+                        disabled={isBusy}
+                        icon={isBusy ? <Spinner size="tiny" /> : <CheckmarkCircle20Regular />}
+                        onClick={() => void handleAction(run, 'APPROVE_ALL')}
+                      >
+                        {intake?.classification === 'BLOCKER'
+                          ? 'Create Blocked Task'
+                          : 'Approve Task'}
+                      </Button>
+                      <Button
+                        appearance="secondary"
+                        disabled={isBusy}
+                        icon={<DismissCircle20Regular />}
+                        onClick={() => void handleAction(run, 'REJECT')}
+                      >
+                        Reject
+                      </Button>
+                    </CardFooter>
+                  )}
+                </Card>
+              );
+            }
+
+            const parsedPayload = PrdBreakdownPayloadSchema.safeParse(run.proposedPayload);
+            const proposals = parsedPayload.success ? parsedPayload.data.proposals : [];
+            const similarTasks = parsedPayload.success ? parsedPayload.data.similarTasks : [];
+            const docTitle = parsedPayload.success ? parsedPayload.data.docTitle : 'Channel PRD';
+            const totalHours =
+              Math.round(proposals.reduce((sum, p) => sum + p.estimatedHours, 0) * 10) / 10;
 
             return (
               <Card key={run.id} className={styles.card}>
@@ -336,7 +651,11 @@ export function ActivityFeedDrawer({
                             <Body1Strong>
                               {index + 1}. {proposal.title}
                             </Body1Strong>
-                            <Badge appearance="tint" color={PRIORITY_COLOR[proposal.priority]}>
+                            <Badge
+                              appearance="tint"
+                              color={PRIORITY_COLOR[proposal.priority]}
+                              className={styles.statusBadge}
+                            >
                               {proposal.priority}
                             </Badge>
                           </div>

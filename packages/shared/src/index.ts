@@ -65,7 +65,33 @@ export {
 } from './schemas/agent-run.js';
 
 export {
+  GraphNotificationResourceDataSchema,
+  GraphNotificationItemSchema,
+  GraphWebhookNotificationSchema,
+  IntakeMessagePayloadSchema,
+  TriggerStandupRequestSchema,
+  IntakeClassificationKindSchema,
+  IntakeClassificationSchema,
+  IntakeTriageProposalSchema,
+  IntakeTriageRunPayloadSchema,
+  StandupBlockedTaskSchema,
+  StandupDigestRunPayloadSchema,
+  type GraphNotificationItem,
+  type GraphWebhookNotification,
+  type IntakeMessagePayload,
+  type TriggerStandupRequest,
+  type IntakeClassificationKind,
+  type IntakeClassification,
+  type IntakeTriageProposal,
+  type IntakeTriageRunPayload,
+  type StandupBlockedTask,
+  type StandupDigestRunPayload,
+} from './schemas/webhooks.js';
+
+export {
   buildSubtaskProposalCard,
+  buildIntakeTriageCard,
+  buildStandupDigestCard,
   type AdaptiveCard,
   type AdaptiveCardContainer,
   type AdaptiveCardElement,

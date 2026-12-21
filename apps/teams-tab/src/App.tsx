@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
   MessageBar,
@@ -33,6 +33,8 @@ import {
   deleteTask,
   fetchTasks,
   listAgentRuns,
+  simulateIntake,
+  triggerStandup,
   updateDoc,
   updateTask,
 } from './lib/api';
@@ -72,7 +74,8 @@ const useStyles = makeStyles({
 
 function WorkspaceShell() {
   const styles = useStyles();
-  const { isReady, tenantId, channelId } = useTeamsContext();
+  const { isReady, tenantId, channelId, userDisplayName } = useTeamsContext();
+  const pollTimersRef = useRef<number[]>([]);
 
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [activeDoc, setActiveDoc] = useState<Doc | null>(null);
@@ -134,6 +137,27 @@ function WorkspaceShell() {
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of pollTimersRef.current) {
+        window.clearTimeout(timerId);
+      }
+      pollTimersRef.current = [];
+    };
+  }, []);
+
+  const scheduleRunsRefresh = useCallback(
+    (workspaceId?: string) => {
+      for (const delayMs of [1200, 3500, 7000]) {
+        const timerId = window.setTimeout(() => {
+          void loadAgentRuns(workspaceId);
+        }, delayMs);
+        pollTimersRef.current.push(timerId);
+      }
+    },
+    [loadAgentRuns],
+  );
 
   const handleSaveDoc = useCallback(
     async (docId: string, patch: { title?: string; content?: string }) => {
@@ -199,6 +223,42 @@ function WorkspaceShell() {
     },
     [channelId, tenantId, workspace?.id],
   );
+
+  const handleSimulateIntake = useCallback(
+    async (messageText: string) => {
+      if (!workspace) {
+        throw new Error('Workspace is not ready yet.');
+      }
+      const result = await simulateIntake({
+        tenantId,
+        channelId,
+        workspaceId: workspace.id,
+        messageId: `sim-${crypto.randomUUID()}`,
+        senderName: userDisplayName,
+        text: messageText,
+      });
+      if (result.queued) {
+        scheduleRunsRefresh(workspace.id);
+      }
+      return { queued: result.queued, duplicate: result.duplicate };
+    },
+    [channelId, scheduleRunsRefresh, tenantId, userDisplayName, workspace],
+  );
+
+  const handleTriggerStandup = useCallback(async () => {
+    if (!workspace) {
+      throw new Error('Workspace is not ready yet.');
+    }
+    const result = await triggerStandup({
+      tenantId,
+      channelId,
+      workspaceId: workspace.id,
+    });
+    if (result.queued) {
+      scheduleRunsRefresh(workspace.id);
+    }
+    return { queued: result.queued };
+  }, [channelId, scheduleRunsRefresh, tenantId, workspace]);
 
   const handleCreateTask = useCallback(async (input: CreateTaskInput) => {
     const created = await createTask(input);
@@ -322,6 +382,8 @@ function WorkspaceShell() {
         onOpenChange={setActivityDrawerOpen}
         onRefresh={() => loadAgentRuns(workspace?.id)}
         onAction={handleAgentAction}
+        onSimulateIntake={handleSimulateIntake}
+        onTriggerStandup={handleTriggerStandup}
       />
     </div>
   );

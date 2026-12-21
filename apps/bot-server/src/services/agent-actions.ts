@@ -1,5 +1,6 @@
 import type { AgentRun, Task } from '@prisma/client';
 import {
+  IntakeTriageRunPayloadSchema,
   PrdBreakdownPayloadSchema,
   type AdaptiveCardAction,
 } from '@teams-ai-os/shared';
@@ -71,6 +72,60 @@ export async function processAgentApproval(
       });
 
       return { agentRun: updated, createdTasks: [] };
+    }
+
+    const isIntakeTriage = existing.type === 'INTAKE_TRIAGE';
+
+    if (isIntakeTriage) {
+      const parsedIntake = IntakeTriageRunPayloadSchema.safeParse(existing.proposedPayload);
+      if (!parsedIntake.success) {
+        throw new AgentActionError(
+          400,
+          'Stored AgentRun proposedPayload does not match IntakeTriageRunPayloadSchema',
+        );
+      }
+
+      const claim = await tx.agentRun.updateMany({
+        where: {
+          id: existing.id,
+          tenantId: action.tenantId,
+          channelId: action.channelId,
+          status: 'PENDING_APPROVAL',
+        },
+        data: { status: 'APPROVED' },
+      });
+
+      if (claim.count !== 1) {
+        throw new AgentActionError(409, 'AgentRun status changed concurrently');
+      }
+
+      const proposal = parsedIntake.data.proposal;
+      const task = await tx.task.create({
+        data: {
+          tenantId: existing.tenantId,
+          channelId: existing.channelId,
+          workspaceId: existing.workspaceId,
+          title: proposal.title,
+          description: [
+            proposal.description,
+            '',
+            `Source (${parsedIntake.data.senderName}): "${parsedIntake.data.sourceText}"`,
+            `Rationale: ${proposal.rationale}`,
+          ].join('\n'),
+          status: proposal.suggestedStatus,
+          priority: proposal.priority,
+        },
+      });
+
+      const updated = await tx.agentRun.findFirstOrThrow({
+        where: {
+          id: existing.id,
+          tenantId: action.tenantId,
+          channelId: action.channelId,
+        },
+      });
+
+      return { agentRun: updated, createdTasks: [task] };
     }
 
     const parsedPayload = PrdBreakdownPayloadSchema.safeParse(existing.proposedPayload);

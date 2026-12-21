@@ -5,9 +5,11 @@ import {
   BreakdownPrdRequestSchema,
   CreateTaskSchema,
   DocSchema,
+  IntakeMessagePayloadSchema,
   SimilarTaskMatchSchema,
   SubtaskProposalSchema,
   TaskSchema,
+  TriggerStandupRequestSchema,
   UpdateDocSchema,
   UpdateTaskSchema,
   WorkspaceSchema,
@@ -16,9 +18,11 @@ import {
   type BreakdownPrdRequest,
   type CreateTaskInput,
   type Doc,
+  type IntakeMessagePayload,
   type SimilarTaskMatch,
   type SubtaskProposal,
   type Task,
+  type TriggerStandupRequest,
   type UpdateDocInput,
   type UpdateTaskInput,
   type Workspace,
@@ -45,9 +49,23 @@ const ApproveAgentRunResponseSchema = z.object({
   createdTasks: z.array(TaskSchema),
 });
 
+const SimulateIntakeResponseSchema = z.object({
+  queued: z.boolean(),
+  duplicate: z.boolean(),
+  jobId: z.string().optional(),
+  messageId: z.string(),
+});
+
+const TriggerStandupResponseSchema = z.object({
+  queued: z.boolean(),
+  jobId: z.string().optional(),
+});
+
 export type BootstrapResponse = z.infer<typeof BootstrapResponseSchema>;
 export type BreakdownPrdResponse = z.infer<typeof BreakdownPrdResponseSchema>;
 export type ApproveAgentRunResponse = z.infer<typeof ApproveAgentRunResponseSchema>;
+export type SimulateIntakeResponse = z.infer<typeof SimulateIntakeResponseSchema>;
+export type TriggerStandupResponse = z.infer<typeof TriggerStandupResponseSchema>;
 
 async function requestJson<T>(
   url: string,
@@ -209,6 +227,34 @@ export async function approveAgentRun(
       body: JSON.stringify(validated),
     },
     ApproveAgentRunResponseSchema,
+  );
+}
+
+export async function simulateIntake(
+  input: IntakeMessagePayload,
+): Promise<SimulateIntakeResponse> {
+  const validated = IntakeMessagePayloadSchema.parse(input);
+  return requestJson(
+    '/api/agents/simulate-intake',
+    {
+      method: 'POST',
+      body: JSON.stringify(validated),
+    },
+    SimulateIntakeResponseSchema,
+  );
+}
+
+export async function triggerStandup(
+  input: TriggerStandupRequest,
+): Promise<TriggerStandupResponse> {
+  const validated = TriggerStandupRequestSchema.parse(input);
+  return requestJson(
+    '/api/agents/trigger-standup',
+    {
+      method: 'POST',
+      body: JSON.stringify(validated),
+    },
+    TriggerStandupResponseSchema,
   );
 }
 

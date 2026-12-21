@@ -14,9 +14,11 @@
   "dependencies": {
     "@prisma/client": "6.19.3",
     "@teams-ai-os/shared": "*",
+    "bullmq": "^5.81.6",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
+    "ioredis": "^5.11.1",
     "lib0": "^0.2.99",
     "ws": "^8.18.1",
     "y-protocols": "^1.0.6",

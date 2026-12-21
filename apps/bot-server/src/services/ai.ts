@@ -1,6 +1,8 @@
 import {
+  IntakeClassificationSchema,
   PrdBreakdownOutputSchema,
   SimilarTaskMatchSchema,
+  type IntakeClassification,
   type SimilarTaskMatch,
   type SubtaskProposal,
 } from '@teams-ai-os/shared';
@@ -297,4 +299,84 @@ export async function analyzePrdAndDetectDuplicates(params: {
     similarTasks,
     embeddingStored: true,
   };
+}
+
+/**
+ * Classifies an incoming Microsoft Teams channel message using OpenAI / compatible API
+ * and strictly validates the structured JSON output with `IntakeClassificationSchema`.
+ */
+export async function classifyIntakeMessage(params: {
+  senderName: string;
+  text: string;
+}): Promise<IntakeClassification> {
+  const config = getOpenAiConfig();
+
+  const systemPrompt = [
+    'You are a Microsoft Teams engineering triage assistant.',
+    'Classify whether the incoming channel message reports a BLOCKER, an ACTION_ITEM, or NONE (general chatter / FYI).',
+    'Respond ONLY with a valid JSON object matching this exact schema:',
+    '{',
+    '  "kind": "BLOCKER" | "ACTION_ITEM" | "NONE",',
+    '  "shouldCreateTask": boolean,',
+    '  "title": "short imperative task title (required if shouldCreateTask is true, max 300 chars)",',
+    '  "description": "concise context and suggested next step (required if shouldCreateTask is true)",',
+    '  "priority": "LOW" | "MEDIUM" | "HIGH" | "URGENT",',
+    '  "suggestedStatus": "TODO" | "IN_PROGRESS" | "BLOCKED" | "DONE",',
+    '  "rationale": "brief explanation of why you classified the message this way"',
+    '}',
+    'Rules:',
+    '- If the message mentions an outage, 5xx error, missing permission, or something blocking work, set kind="BLOCKER", shouldCreateTask=true, suggestedStatus="BLOCKED", priority="HIGH" or "URGENT".',
+    '- If the message requests concrete follow-up work without an active blocker, set kind="ACTION_ITEM", shouldCreateTask=true, suggestedStatus="TODO".',
+    '- Otherwise set kind="NONE" and shouldCreateTask=false.',
+  ].join('\n');
+
+  const userPrompt = `Sender: ${params.senderName}\nMessage:\n${params.text.slice(0, 4_000)}`;
+
+  const response = await fetch(`${config.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: config.chatModel,
+      temperature: 0.1,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+
+  const rawBody = (await response.json().catch(() => null)) as OpenAiChatResponse | null;
+  if (!response.ok) {
+    throw new AiExecutionError(
+      `Intake classification API error (${response.status}): ${rawBody?.error?.message ?? 'Unknown error'}`,
+    );
+  }
+
+  const content = rawBody?.choices?.[0]?.message?.content;
+  if (!content || typeof content !== 'string') {
+    throw new AiExecutionError('LLM returned an empty intake classification response.');
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(content);
+  } catch {
+    throw new AiExecutionError('LLM intake classification response was not valid JSON.');
+  }
+
+  const validated = IntakeClassificationSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new AiExecutionError(
+      `LLM intake classification failed schema validation: ${validated.error.issues
+        .map((issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`)
+        .join('; ')}`,
+    );
+  }
+
+  return validated.data;
 }
